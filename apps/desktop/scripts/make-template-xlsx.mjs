@@ -49,6 +49,23 @@ if (filled) { // fake rows to check that the template imports cleanly; never shi
   ws.getRow(5).values = ['', 'تجربة رابعة', '', 'نساء', '', '', '', '', '', ''];
 }
 
+// A filled EXAMPLE sheet (fake people) showing every accepted form; it is never meant to be imported (the importer reads the first sheet unless another is chosen).
+const ex = wb.addWorksheet('مثال (لا يُستورد)', { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
+ex.columns = cols.map((c) => ({ header: c.h, width: c.w }));
+ex.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+ex.getRow(1).eachCell((cell) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF8A6A2B' } }; cell.alignment = { horizontal: 'center' }; });
+const D = (y, m, d) => new Date(Date.UTC(y, m - 1, d));
+const exampleRows = [
+  ['', 'محمد بن علي', D(2014, 3, 5), 'رجال', '', '', D(2025, 9, 1), 'علي بن علي', '0550 00 00 01', 'الأب'],
+  ['', 'يوسف بن علي', D(2016, 11, 20), 'رجال', '', '', D(2025, 9, 1), 'علي بن علي', '0550 00 00 01', 'الأب'],
+  ['0007', 'فاطمة قاسمي', '12/01/2013', 'نساء', '0660000002', 'نشط', '', 'سعاد قاسمي', '0770000003', 'الأم'],
+  ['', 'مريم زيداني', '٠٥/٠٦/٢٠١٥', 'نساء', '', 'موقوف', '', 'عبد الحميد زيداني', '+213550000004', 'العم'],
+  ['', 'عمر الطاهر', '', 'رجال', '', '', '', '', '', ''],
+];
+for (const r of exampleRows) ex.addRow(r);
+for (let r = 2; r <= exampleRows.length + 1; r++) cols.forEach((c, i) => { const cell = ex.getCell(r, i + 1); if (c.date && cell.value instanceof Date) cell.numFmt = 'dd/mm/yyyy'; if (c.text) cell.numFmt = '@'; });
+const notes = ['السطر 2 و3: أخوان بنفس الولي ونفس رقمه، فيُحفظ ولياً واحداً لهما.', 'السطر 4: رقم طالب مكتوب (0007)، وتاريخ مكتوب كنص يوم/شهر/سنة.', 'السطر 5: تاريخ بالأرقام العربية، وحالة «موقوف»، ورقم ولي دولي +213.', 'السطر 6: لا يلزم إلا الاسم واللقب؛ الباقي فارغ يُقبل.', 'كل الأسماء والأرقام هنا وهمية. لا تستوردوا هذه الورقة: املؤوا ورقة «الطلاب».'];
+
 const g = wb.addWorksheet('طريقة الملء', { views: [{ rightToLeft: true }] });
 g.getColumn(1).width = 110;
 const lines = [
@@ -67,6 +84,9 @@ const lines = [
   ['يأخذ البرنامج نسخة احتياطية قبل كل استيراد. الصفوف التي فيها مشكلة لا تُستورد، ويمكن تنزيلها في «ملف الأخطاء» لتصحيحها وإعادة استيرادها.'],
   [''],
   ['تنبيه: هذا الملف سيحمل بيانات أطفال وأرقام أوليائهم. احفظوه في مكان آمن ولا ترسلوه إلا لمن يحتاجه.', true],
+  [''],
+  ['عن ورقة «مثال (لا يُستورد)»', true],
+  ...notes.map((n) => ['• ' + n]),
 ];
 for (const [t, b] of lines) { const row = g.addRow([t]); row.getCell(1).alignment = { wrapText: true, vertical: 'top' }; if (b) row.font = { bold: true, size: 12, color: { argb: 'FF064E3B' } }; }
 

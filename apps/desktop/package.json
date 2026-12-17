@@ -1,7 +1,7 @@
 {
   "name": "@mishkat/desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "main": "dist/main.cjs",
   "scripts": {
     "build": "node scripts/build.mjs",

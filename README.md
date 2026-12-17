@@ -9,7 +9,7 @@
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-064E3B)
 ![Offline](https://img.shields.io/badge/works-offline-0F766E)
-![Version](https://img.shields.io/badge/version-0.1.0%20trial-B48E43)
+![Version](https://img.shields.io/badge/version-0.1.1%20trial-B48E43)
 ![Tests](https://img.shields.io/badge/tests-704%20passing-166534)
 
 <img src="docs/screenshots/home.png" alt="الصفحة الرئيسية" width="860">
@@ -22,7 +22,7 @@
 
 برنامج عربي لإدارة شؤون الجمعية القرآنية اليومية: الطلاب والأولياء، والأفواج والمعلمون، والحضور، ومتابعة الحفظ بخريطة السور، والرسوم الشهرية مع وصل الاستلام، والتقارير والطباعة. يُثبَّت على حاسوب الجمعية ويعمل **دون إنترنت**، وكل البيانات تبقى على ذلك الحاسوب.
 
-> النسخة الحالية **تجريبية** (0.1.0) وتُجرَّب مع جمعية واحدة بفرعين (رجال ونساء) وأكثر من 200 طالب.
+> النسخة الحالية **تجريبية** (0.1.1) وتُجرَّب مع جمعية واحدة بفرعين (رجال ونساء) وأكثر من 200 طالب.
 
 ## المميزات
 
@@ -49,7 +49,7 @@
 
 ## التجربة
 
-1. ثبّتوا البرنامج (`Mishkat-Setup-0.1.0.exe`). يظهر تحذير ويندوز لأن البرنامج غير موقَّع رقمياً بعد: «More info» ثم «Run anyway».
+1. ثبّتوا البرنامج (`Mishkat-Setup-0.1.1.exe`). يظهر تحذير ويندوز لأن البرنامج غير موقَّع رقمياً بعد: «More info» ثم «Run anyway».
 2. أول تشغيل: معالج إعداد، والحساب الجاهز `admin` / `admin`، ثم يُطلب اختيار كلمة مرور جديدة واحتفظوا بورقة **مفتاح الاسترداد**.
 3. جرّبوا بالملف الوهمي [`docs/samples/بيانات-الجمعية-تجريبي.xlsx`](docs/samples) أو بالقالب الفارغ لبياناتكم.
 
@@ -100,6 +100,6 @@ docs/             المتطلبات، والمعمارية، وقواعد ال�
 
 **Al-Shihab (MISHKAT)** is an Arabic-first, offline Windows desktop app for managing Quranic associations and schools: students and guardians, groups and teachers, attendance, Quran memorization tracking (exact surah/ayah ranges, union of ranges), monthly fees with receipts, reports and printing, named accounts with branch scoping, an append-only audit log, and encrypted automatic backups. A trial phone page over the association's Wi-Fi lets teachers record attendance and guardians follow their children, with no internet.
 
-Status: trial version 0.1.0, piloted with one association (two branches, 200+ students). Stack: TypeScript, Electron, React, SQLite, Vitest. License: not chosen yet; all rights reserved until one is added.
+Status: trial version 0.1.1, piloted with one association (two branches, 200+ students). Stack: TypeScript, Electron, React, SQLite, Vitest. License: not chosen yet; all rights reserved until one is added.
 
 </details>

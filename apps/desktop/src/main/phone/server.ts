@@ -1,18 +1,19 @@
 import { createServer, type Server as HttpsServer } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { SURAHS, MEMO_TYPES, type MemoType, type Assignment } from '@mishkat/domain';
+import { SURAHS, MEMO_TYPES, type Assignment } from '@mishkat/domain';
 import {
-  newId, nowIso, appendAudit, listGroups, getSheet, saveSheet, todayOverview, listStudents, studentProgress, recordMemorization, getMemoSettings, scaleList, guardianSignIn, guardianChildren, type Db, type Ctx,
+  newId, nowIso, appendAudit, getMemoSettings, scaleList, guardianSignIn, guardianChildren, teacherGroups, teacherSheet, submitFromPhone, teacherSubmissions, type Db, type Ctx,
 } from '@mishkat/db';
 import { phonePage } from './page';
 import { guardianPage } from './guardianpage';
 
-/** The Wi-Fi phone page (OD-049). The desktop program stays the only database; a phone is a thin client that talks to this small HTTPS server.
- *  Security model: off by default; pairing with a 6-digit code that expires and works once; per-device token (only its hash is stored); each device is limited to chosen branches;
- *  only the private network may connect; a FIXED list of actions is exposed (attendance, memorization, student search) and nothing else: no money, no corrections, no deletions, no photos, no guardians' phones. */
+/** The Wi-Fi phone page for TEACHERS (OD-049, changed by OD-060). The desktop program stays the only database; a phone is a thin client that talks to this small HTTPS server.
+ *  Security model: off by default; pairing with a 6-digit code made for ONE teacher, that expires and works once; per-device token (only its hash is stored);
+ *  a phone sees only its teacher's groups; only the private network may connect. A phone never writes records: it SENDS a day's attendance and memorization,
+ *  which the office confirms or rejects on the desktop. No money, no corrections, no deletions, no photos, no guardians' phones. */
 export interface PhoneDeps { db: Db; tenantId: () => string | null; now?: () => string; tls: { key: string; cert: string }; maxDevices?: number }
-export interface DeviceRow { id: string; name: string; branchIds: string[]; createdAt: string; lastSeenAt: string | null; revokedAt: string | null }
+export interface DeviceRow { id: string; name: string; branchIds: string[]; teacher: string | null; createdAt: string; lastSeenAt: string | null; revokedAt: string | null }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const PRIVATE = [/^10\./, /^192\.168\./, /^172\.(1[6-9]|2\d|3[01])\./, /^127\./, /^169\.254\./];
@@ -25,7 +26,7 @@ export function isPrivateAddress(addr: string | undefined): boolean {
 
 export function createPhoneService(d: PhoneDeps) {
   const clock = () => (d.now ?? nowIso)();
-  const codes = new Map<string, { branchIds: string[]; expires: number }>();
+  const codes = new Map<string, { branchIds: string[]; staffId: string; expires: number }>();
   const fails = new Map<string, { n: number; until: number }>();
   let server: HttpsServer | null = null; let port = 0;
   const seen = new Map<string, number>();
@@ -33,19 +34,22 @@ export function createPhoneService(d: PhoneDeps) {
   const gFails = new Map<string, { n: number; until: number }>();
 
   const branchesOf = (ids: string[]) => (d.db.prepare(`SELECT id, name FROM branch WHERE deleted_at IS NULL AND active = 1 AND id IN (${ids.map(() => '?').join(',') || "''"}) ORDER BY position`).all(...ids) as { id: string; name: string }[]);
-  const allBranchIds = () => (d.db.prepare('SELECT id FROM branch WHERE deleted_at IS NULL AND active = 1').all() as { id: string }[]).map((b) => b.id);
 
   // ---------------- pairing codes (desktop side) ----------------
-  function newPairingCode(branchIds: string[] | 'all', ttlMs = 5 * 60_000): { ok: true; code: string; expiresAt: string } | { ok: false; error: 'no_branch' | 'too_many_devices' } {
-    const ids = branchIds === 'all' ? allBranchIds() : branchesOf(branchIds).map((b) => b.id); if (ids.length === 0) return { ok: false, error: 'no_branch' };
+  /** A code for ONE teacher: the paired phone will see only that teacher's groups. */
+  function newPairingCode(staffId: string, ttlMs = 5 * 60_000): { ok: true; code: string; expiresAt: string } | { ok: false; error: 'no_teacher' | 'too_many_devices' } {
+    const t = d.db.prepare("SELECT branch_id AS b FROM staff_member WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL AND archived_at IS NULL").get(staffId, d.tenantId() ?? '') as { b: string } | undefined;
+    if (!t) return { ok: false, error: 'no_teacher' }; const ids = [t.b];
     const active = (d.db.prepare('SELECT count(*) n FROM phone_device WHERE revoked_at IS NULL').get() as { n: number }).n; if (active >= (d.maxDevices ?? 20)) return { ok: false, error: 'too_many_devices' };
     for (const [c, v] of codes) if (v.expires < Date.now()) codes.delete(c);
     let code = ''; do code = String(randomInt(0, 1_000_000)).padStart(6, '0'); while (codes.has(code));
-    codes.set(code, { branchIds: ids, expires: Date.now() + ttlMs }); return { ok: true, code, expiresAt: new Date(Date.now() + ttlMs).toISOString() };
+    codes.set(code, { branchIds: ids, staffId, expires: Date.now() + ttlMs }); return { ok: true, code, expiresAt: new Date(Date.now() + ttlMs).toISOString() };
   }
   const clearCodes = () => codes.clear();
   function listDevices(): DeviceRow[] {
-    return (d.db.prepare('SELECT id, name, branch_ids AS b, created_at AS createdAt, last_seen_at AS lastSeenAt, revoked_at AS revokedAt FROM phone_device WHERE tenant_id = ? ORDER BY created_at DESC').all(d.tenantId() ?? '') as (Omit<DeviceRow, 'branchIds'> & { b: string })[])
+    return (d.db.prepare(`SELECT pd.id, pd.name, pd.branch_ids AS b, pd.created_at AS createdAt, pd.last_seen_at AS lastSeenAt, pd.revoked_at AS revokedAt,
+        (SELECT p.given_name || ' ' || p.family_name FROM staff_member sm JOIN person p ON p.id = sm.person_id WHERE sm.id = pd.staff_member_id) AS teacher
+      FROM phone_device pd WHERE pd.tenant_id = ? ORDER BY pd.created_at DESC`).all(d.tenantId() ?? '') as (Omit<DeviceRow, 'branchIds'> & { b: string })[])
       .map(({ b, ...r }) => ({ ...r, branchIds: JSON.parse(b) as string[] }));
   }
   function revoke(id: string, by: string): boolean {
@@ -60,12 +64,12 @@ export function createPhoneService(d: PhoneDeps) {
     for await (const c of req) { size += (c as Buffer).length; if (size > 64 * 1024) throw new Error('too_large'); chunks.push(c as Buffer); }
     if (!chunks.length) return {}; return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   }
-  interface Device { id: string; name: string; branchIds: string[] }
+  interface Device { id: string; name: string; branchIds: string[]; staffId: string | null }
   function auth(req: IncomingMessage): Device | null {
     const h = req.headers.authorization; if (!h || !h.startsWith('Bearer ')) return null; const t = h.slice(7).trim(); if (!/^[A-Za-z0-9_-]{40,64}$/.test(t)) return null;
-    const r = d.db.prepare('SELECT id, name, branch_ids AS b FROM phone_device WHERE token_hash = ? AND revoked_at IS NULL').get(sha(t)) as { id: string; name: string; b: string } | undefined; if (!r) return null;
+    const r = d.db.prepare('SELECT id, name, branch_ids AS b, staff_member_id AS s FROM phone_device WHERE token_hash = ? AND revoked_at IS NULL').get(sha(t)) as { id: string; name: string; b: string; s: string | null } | undefined; if (!r) return null;
     const now = Date.now(); if ((seen.get(r.id) ?? 0) < now - 60_000) { seen.set(r.id, now); d.db.prepare('UPDATE phone_device SET last_seen_at = ? WHERE id = ?').run(clock(), r.id); }
-    return { id: r.id, name: r.name, branchIds: JSON.parse(r.b) as string[] };
+    return { id: r.id, name: r.name, branchIds: JSON.parse(r.b) as string[], staffId: r.s };
   }
   const ctxOf = (dev: Device): Ctx => ({ db: d.db, tenantId: d.tenantId() ?? '', actorId: 'phone:' + dev.id, assignments: dev.branchIds.map((b): Assignment => ({ role: 'branch_supervisor', branchId: b })), now: d.now });
 
@@ -96,8 +100,8 @@ export function createPhoneService(d: PhoneDeps) {
         codes.delete(code); fails.delete(ip);
         const token = randomBytes(32).toString('base64url'); const id = newId(); const now = clock();
         d.db.transaction(() => {
-          d.db.prepare('INSERT INTO phone_device(id,tenant_id,name,token_hash,branch_ids,created_at) VALUES (?,?,?,?,?,?)').run(id, d.tenantId() ?? '', name, sha(token), JSON.stringify(c.branchIds), now);
-          appendAudit(d.db, { tenant_id: d.tenantId() ?? '', at: now, actor_id: 'phone:' + id, actor_role: 'phone', branch_id: null, action: 'phone.pair', entity_type: 'phone_device', entity_id: id, before_json: null, after_json: JSON.stringify({ name, branches: c.branchIds }), reason: null });
+          d.db.prepare('INSERT INTO phone_device(id,tenant_id,name,token_hash,branch_ids,created_at,staff_member_id) VALUES (?,?,?,?,?,?,?)').run(id, d.tenantId() ?? '', name, sha(token), JSON.stringify(c.branchIds), now, c.staffId);
+          appendAudit(d.db, { tenant_id: d.tenantId() ?? '', at: now, actor_id: 'phone:' + id, actor_role: 'phone', branch_id: null, action: 'phone.pair', entity_type: 'phone_device', entity_id: id, before_json: null, after_json: JSON.stringify({ name, branches: c.branchIds, teacher: c.staffId }), reason: null });
         })();
         return json(res, 200, { token, device: { id, name } });
       }
@@ -117,38 +121,26 @@ export function createPhoneService(d: PhoneDeps) {
         return json(res, 200, v);
       }
       const dev = auth(req); if (!dev) return json(res, 401, { error: 'unauthorized' });
-      const c = ctxOf(dev); const today = clock().slice(0, 10);
+      if (!dev.staffId) return json(res, 401, { error: 'needs_teacher' }); // phones paired before OD-060 (branch-wide) must be paired again for a teacher
+      const td = { id: dev.id, staffId: dev.staffId }; const tenant = d.tenantId() ?? ''; const today = clock().slice(0, 10);
       if (method === 'GET' && url.pathname === '/api/me') {
         const assoc = (d.db.prepare('SELECT name FROM association LIMIT 1').get() as { name: string } | undefined)?.name ?? '';
-        return json(res, 200, { device: { id: dev.id, name: dev.name }, association: assoc, today, branches: branchesOf(dev.branchIds) });
+        const teacher = (d.db.prepare("SELECT p.given_name || ' ' || p.family_name AS n FROM staff_member sm JOIN person p ON p.id = sm.person_id WHERE sm.id = ?").get(dev.staffId) as { n: string } | undefined)?.n ?? '';
+        return json(res, 200, { device: { id: dev.id, name: dev.name }, association: assoc, teacher, today });
       }
-      if (method === 'GET' && url.pathname === '/api/groups') return json(res, 200, { today, groups: todayOverview(c, today), all: listGroups(c).map((g) => ({ id: g.id, name: g.name, branchName: g.branchName, members: g.members })) });
+      if (method === 'GET' && url.pathname === '/api/groups') return json(res, 200, { today, groups: teacherGroups(d.db, tenant, dev.staffId) });
       if (method === 'GET' && url.pathname === '/api/sheet') {
-        const s = getSheet(c, url.searchParams.get('group') ?? '', url.searchParams.get('date') ?? today); if (!s) return json(res, 404, { error: 'not_found' });
-        return json(res, 200, { group: { id: s.group.id, name: s.group.name, branchName: s.group.branchName, status: s.group.status }, date: s.date, session: s.session && { startTime: s.session.startTime, endTime: s.session.endTime, status: s.session.status, cancelReason: s.session.cancelReason },
-          rows: s.rows.map((r) => ({ studentId: r.studentId, studentNo: r.studentNo, name: r.name, recorded: r.recordId !== null, status: r.status, lateMinutes: r.lateMinutes, note: r.note })) });
+        const s = teacherSheet(d.db, tenant, td, url.searchParams.get('group') ?? '', url.searchParams.get('date') ?? today, d.now); if (!s) return json(res, 404, { error: 'not_found' });
+        return json(res, 200, s);
       }
-      if (method === 'POST' && url.pathname === '/api/attendance') {
-        const b = (await readBody(req)) as { groupId?: string; date?: string; startTime?: string; endTime?: string; entries?: never[] };
-        if (typeof b.groupId !== 'string' || typeof b.date !== 'string' || typeof b.startTime !== 'string' || typeof b.endTime !== 'string' || !Array.isArray(b.entries)) return json(res, 400, { error: 'invalid' });
-        const r = saveSheet(c, b.groupId, b.date, { startTime: b.startTime, endTime: b.endTime }, b.entries); return json(res, r.ok ? 200 : 400, r);
+      if (method === 'GET' && url.pathname === '/api/quran') { const m = getMemoSettings(ctxOf(dev)); return json(res, 200, { surahs: SURAHS.map((s) => [s.no, s.name, s.ayahCount]), scale: scaleList(m), passRank: m.passRank, types: MEMO_TYPES }); }
+      if (method === 'POST' && url.pathname === '/api/submit') {
+        const b = (await readBody(req)) as { groupId?: unknown; date?: unknown; startTime?: unknown; endTime?: unknown; attendance?: unknown; memo?: unknown };
+        if (typeof b.groupId !== 'string' || typeof b.date !== 'string' || typeof b.startTime !== 'string' || typeof b.endTime !== 'string' || !Array.isArray(b.attendance) || !Array.isArray(b.memo)) return json(res, 400, { error: 'invalid' });
+        const r = submitFromPhone(d.db, tenant, td, { groupId: b.groupId, date: b.date, startTime: b.startTime, endTime: b.endTime, attendance: b.attendance as never[], memo: b.memo as never[] }, clock);
+        return json(res, r.ok ? 200 : 400, r);
       }
-      if (method === 'GET' && url.pathname === '/api/students') {
-        const q = listStudents(c, { search: (url.searchParams.get('search') ?? '').slice(0, 100), limit: 30 });
-        return json(res, 200, { total: q.total, rows: q.rows.map((s) => ({ id: s.id, studentNo: s.studentNo, name: `${s.givenName} ${s.familyName}`, branchName: s.branchName })) });
-      }
-      if (method === 'GET' && url.pathname === '/api/quran') { const m = getMemoSettings(c); return json(res, 200, { surahs: SURAHS.map((s) => [s.no, s.name, s.ayahCount]), scale: scaleList(m), passRank: m.passRank, types: MEMO_TYPES }); }
-      if (method === 'GET' && url.pathname === '/api/memo') {
-        const p = studentProgress(c, url.searchParams.get('student') ?? '', 8); if (!p) return json(res, 404, { error: 'not_found' });
-        return json(res, 200, { summary: { memorizedAyat: p.summary.memorizedAyat, totalAyat: p.summary.totalAyat, wholeSurahs: p.summary.wholeSurahs, counts: p.summary.counts, lastDate: p.summary.lastDate },
-          records: p.records.map((r) => ({ id: r.id, date: r.date, type: r.type, rangeText: r.rangeText, evalLabel: r.evalLabel, voided: r.voided })) });
-      }
-      if (method === 'POST' && url.pathname === '/api/memo') {
-        const b = (await readBody(req)) as { studentId?: string; date?: string; type?: string; start?: { surah?: number; ayah?: number }; end?: { surah?: number; ayah?: number }; evalRank?: number | null; comment?: string | null };
-        if (typeof b.studentId !== 'string' || typeof b.date !== 'string' || !(MEMO_TYPES as readonly string[]).includes(b.type ?? '') || !b.start || !b.end) return json(res, 400, { error: 'invalid' });
-        const r = recordMemorization(c, { studentId: b.studentId, date: b.date, type: b.type as MemoType, range: { start: { surah: Number(b.start.surah), ayah: Number(b.start.ayah) }, end: { surah: Number(b.end.surah), ayah: Number(b.end.ayah) } }, evalRank: b.evalRank === null || b.evalRank === undefined ? null : Number(b.evalRank), comment: typeof b.comment === 'string' ? b.comment.slice(0, 300) : null });
-        return json(res, r.ok ? 200 : 400, r.ok ? { ok: true } : r);
-      }
+      if (method === 'GET' && url.pathname === '/api/submissions') return json(res, 200, { rows: teacherSubmissions(d.db, tenant, dev.staffId) });
       return json(res, 404, { error: 'not_found' });
     } catch (e) { return json(res, e instanceof SyntaxError || (e instanceof Error && e.message === 'too_large') ? 400 : 500, { error: 'failed' }); }
   }

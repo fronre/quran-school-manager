@@ -47,9 +47,9 @@ function world(): World {
 describe('migrations', () => {
   it('apply once, are idempotent, and report versions', () => {
     const db = openDb(':memory:');
-    expect(migrate(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(migrate(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
     expect(migrate(db)).toEqual([]);
-    expect(db.prepare('SELECT count(*) c FROM schema_migration').get()).toEqual({ c: 12 });
+    expect(db.prepare('SELECT count(*) c FROM schema_migration').get()).toEqual({ c: 13 });
   });
   it('refuse to run if an applied migration file was edited', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mig-'));

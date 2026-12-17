@@ -16,6 +16,7 @@ export const CHANNELS = [
   'year.overview', 'year.start', 'year.plan', 'year.carryOver',
   'memo.settingsGet', 'memo.settingsSet', 'settings.logoSet', 'accounts.list', 'accounts.create', 'accounts.setStatus', 'accounts.setRole', 'accounts.resetPassword', 'accounts.rename', 'account.setFirstPassword', 'audit.list',
   'phone.status', 'phone.enable', 'phone.disable', 'phone.newCode', 'phone.revoke',
+  'teacherSub.count', 'teacherSub.list', 'teacherSub.get', 'teacherSub.confirm', 'teacherSub.reject',
   'students.list', 'students.get', 'students.form', 'students.create', 'students.update', 'students.archive', 'students.unarchive',
 ] as const;
 export type Channel = (typeof CHANNELS)[number];

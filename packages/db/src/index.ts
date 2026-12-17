@@ -87,3 +87,4 @@ export * from './years';
 export * from './appsettings';
 export * from './accounts';
 export * from './guardianportal';
+export * from './teacherphone';

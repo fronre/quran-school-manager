@@ -9,7 +9,7 @@ import { appendAudit, migrate, newId, nowIso, openDb, verifyAuditLog, type Db } 
  *  MAGIC(8) | headerLen(uint32 BE) | header JSON | AES-256-GCM ciphertext | tag(16).
  *  The magic, length and header are authenticated as AAD, so changing any byte fails decryption. */
 const MAGIC = Buffer.from('MSHKBK1\0', 'latin1');
-export const APP_SCHEMA_VERSION = 12; // highest migration this build understands
+export const APP_SCHEMA_VERSION = 13; // highest migration this build understands
 
 export type KeySource = { kind: 'recovery'; key: Buffer } | { kind: 'passphrase'; passphrase: string };
 export interface BackupHeader {

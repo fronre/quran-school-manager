@@ -1,5 +1,5 @@
-// End-to-end smoke test on the BUILT app: switch the phone page on, pair a "phone" (a second Chromium window, phone-sized), take attendance and record memorization from it,
-// then check on the desktop that the data arrived, the device is audited and revoking works.
+// End-to-end smoke test on the BUILT app (teacher phone version, OD-060): switch the phone page on, pair a "phone" (a second Chromium window, phone-sized) to a TEACHER,
+// take attendance and record memorization on it and send it to the office; check that nothing counts yet, confirm it on the desktop's «واردات المعلمين», check the records, then revoke.
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs'), path = require('path');
 const base = path.join(__dirname, '..', 'out', 'phone');
@@ -30,7 +30,10 @@ app.whenReady().then(async () => {
   await js(`(async()=>{const f=await window.mishkat.invoke('students.form');const m=f.branches[0].id;const ids=[];
     for (const [g,fam] of [['أحمد','بن علي'],['يوسف','بن علي'],['عمر','كريم']]) { const r=await window.mishkat.invoke('students.create',{input:{givenName:g,familyName:fam,birthDate:null,phone:'0550123456',branchId:m,status:'active',joinedOn:'2026-09-05',studentNo:String(ids.length+1)}}); ids.push(r.id); }
     const g=await window.mishkat.invoke('groups.create',{branchId:m,name:'فوج الفجر',level:null,capacity:10});
-    for (const s of ids) await window.mishkat.invoke('groups.enroll',{groupId:g.id,studentId:s});})()`);
+    for (const s of ids) await window.mishkat.invoke('groups.enroll',{groupId:g.id,studentId:s});
+    await window.mishkat.invoke('groups.create',{branchId:m,name:'فوج آخر',level:null,capacity:10});
+    const t=await window.mishkat.invoke('staff.create',{input:{givenName:'عبد الحفيظ',familyName:'المعلم',birthDate:null,phone:null,branchId:m,position:'teacher',kind:'volunteer'}});
+    await window.mishkat.invoke('groups.assignTeacher',{groupId:g.id,staffId:t.id});})()`);
   await sleep(500);
 
   // ---- desktop: settings page, switch on
@@ -40,40 +43,43 @@ app.whenReady().then(async () => {
   await click('تشغيل نسخة الهاتف'); await sleep(2500); C.afterOn = await js('[...document.querySelectorAll(".step-box")].find(x=>x.querySelector("h2")?.textContent==="نسخة الهاتف").innerText.slice(0,500)');
   const st = await call('phone.status'); C.status = { running: st.running, port: st.port, urls: st.urls };
   if (!st.running) { C.noServer = st; fs.writeFileSync(path.join(base, 'report.json'), JSON.stringify(report, null, 2)); app.exit(1); return; }
+  await js(`(function(){const el=document.getElementById('pt');const o=[...el.options].find(x=>x.textContent.includes('عبد الحفيظ'));Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,o.value);el.dispatchEvent(new Event('change',{bubbles:true}))})()`); await sleep(300);
   await click('رمز ربط جديد'); await sleep(800); const code = await js('document.querySelector(".pair-code")?.innerText'); C.codeShown = code; await shot(win, '01-desktop-settings');
 
   // ---- the "phone"
   const url = st.urls[0]; const ph = new BrowserWindow({ width: 390, height: 844, show: false, webPreferences: { partition: 'phone-smoke', contextIsolation: true, sandbox: true, offscreen: true } });
   await ph.loadURL(url); await sleep(800); const pj = (c) => ph.webContents.executeJavaScript(c);
+  const pset = (sel, i, v, ev) => pj(`(function(){const el=document.querySelectorAll(${JSON.stringify(sel)})[${i}];const P=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(P,'value').set.call(el,${JSON.stringify(v)});el.dispatchEvent(new Event(${JSON.stringify(ev || 'input')},{bubbles:true}));return true})()`);
+  const pclick = (t, n = 0) => pj(`(function(){const b=[...document.querySelectorAll('button')].filter(x=>x.textContent.trim()===${JSON.stringify(t)}&&!x.disabled)[${n}];if(!b)return false;b.click();return true})()`);
   C.phonePairScreen = await pj('document.getElementById("app").innerText.slice(0,200)'); C.phoneLang = await pj('[document.documentElement.lang, document.documentElement.dir]'); await shot(ph, '02-phone-pair');
-  C.directPairProbe = await pj(`fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:'000000',name:'probe'})}).then(async r=>[r.status,await r.text()])`);
-  C.codeChars = [...String(code)].map(c=>c.charCodeAt(0));
-  await pj(`(function(){const set=(el,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))};set(document.getElementById('code'),${JSON.stringify(code)});set(document.getElementById('dev'),'هاتف الأستاذ عبد الحفيظ');[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='ربط هذا الهاتف').click()})()`); await sleep(1500);
+  await pset('#code', 0, String(code)); await pset('#dev', 0, 'هاتف الأستاذ عبد الحفيظ'); await pclick('ربط هذا الهاتف'); await sleep(1500);
   C.phoneHome = await pj('document.getElementById("app").innerText.slice(0,400)'); await shot(ph, '03-phone-home');
-  await pj(`document.querySelector('button.row').click()`); await sleep(1200); C.phoneSheet = await pj('document.getElementById("app").innerText.slice(0,300)');
-  C.saveBefore = await pj(`[...document.querySelectorAll('.bar button')].map(b=>b.textContent.trim()+(b.disabled?' (معطّل)':''))`);
-  await pj(`document.querySelectorAll('.st')[0].children[0].click();document.querySelectorAll('.st')[1].children[1].click()`); await sleep(200);
-  await pj(`(function(){const i=document.querySelector('input[placeholder="دقائق التأخر"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'10');i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
-  await pj(`document.querySelectorAll('.st')[2].children[2].click()`); await sleep(300); await shot(ph, '04-phone-sheet');
-  C.saveReady = await pj(`[...document.querySelectorAll('.bar button')].map(b=>b.textContent.trim()+(b.disabled?' (معطّل)':''))`);
-  await pj(`[...document.querySelectorAll('.bar button')].find(b=>b.textContent.trim()==='حفظ الحضور').click()`); await sleep(1500); C.afterSave = await pj('document.getElementById("app").innerText.slice(0,300)'); await shot(ph, '05-phone-saved');
+  await pj(`document.querySelector('button.row').click()`); await sleep(1500); C.phoneSheet = await pj('document.getElementById("app").innerText.slice(0,300)');
+  // student 2 absent (tap), student 3 late 10 min + left early, student 1 memorization al-Fatiha 1-7
+  await pj(`document.querySelectorAll('.tog')[1].click()`); await sleep(150);
+  await pclick('خيارات', 2); await sleep(150); await pj(`[...document.querySelectorAll('.card')][2].querySelector('.st button.late').click()`); await sleep(150);
+  await pj(`(function(){const c=[...document.querySelectorAll('.card')][2];const i=c.querySelector('input[placeholder="دقائق التأخر"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'10');i.dispatchEvent(new Event('input',{bubbles:true}));const t=c.querySelector('input[type="time"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(t,'17:30');t.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  await pclick('تسجيل الحفظ', 0); await sleep(300);
+  await pj(`(function(){const c=[...document.querySelectorAll('.card')][0];const set=(el,v,ev)=>{const P=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(P,'value').set.call(el,v);el.dispatchEvent(new Event(ev||'input',{bubbles:true}))};
+    const a=c.querySelectorAll('input[placeholder="آية"]');set(a[0],'1');set(a[1],'7');[...c.querySelectorAll('button')].find(b=>b.textContent.trim()==='إضافة').click()})()`); await sleep(300);
+  C.phoneCounter = await pj(`document.querySelector('.bar span')?.textContent`); C.memoAdded = await pj(`document.querySelector('.memo-item')?.innerText`); await shot(ph, '04-phone-sheet');
+  await pclick('إرسال للإدارة'); await sleep(1500); C.afterSend = await pj('document.getElementById("app").innerText.slice(0,300)'); await shot(ph, '05-phone-sent');
 
-  // ---- memorization from the phone
-  await pj(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='← رجوع').click()`); await sleep(800);
-  await pj(`document.getElementById('t2').click()`); await sleep(1200); C.phoneStudents = await pj('document.getElementById("app").innerText.slice(0,200)');
-  await pj(`document.querySelector('button.row').click()`); await sleep(1500);
-  await pj(`(function(){const sel=[...document.querySelectorAll('select')];const set=(el,v,ev)=>{const P=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(P,'value').set.call(el,v);el.dispatchEvent(new Event(ev||'input',{bubbles:true}))};
-    const nums=[...document.querySelectorAll('input[placeholder="رقم الآية"]')];set(sel[1],'1','change');set(nums[0],'1');set(sel[2],'1','change');set(nums[1],'7');})()`); await sleep(300);
-  await pj(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='حفظ السجل').click()`); await sleep(1500); C.phoneMemo = await pj('document.getElementById("app").innerText.slice(0,350)'); await shot(ph, '06-phone-memo');
+  // ---- desktop: nothing counts yet; the inbox shows it; confirm
+  const sheetNow = () => js(`(async()=>{const g=(await window.mishkat.invoke('groups.list',{status:'active'})).rows.find(x=>x.name==='فوج الفجر');const t=new Date();const d=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');const s=(await window.mishkat.invoke('attendance.sheet',{groupId:g.id,date:d})).sheet;return s.rows.map(r=>[r.name,r.status,r.lateMinutes,r.note])})()`);
+  C.desktopBeforeConfirm = await sheetNow(); C.pendingCount = (await call('teacherSub.count')).count;
+  await sleep(31000); C.navBadge = await js('document.querySelector(".nav-count")?.textContent ?? null');
+  await js('[...document.querySelectorAll(".nav a")].find(a=>a.textContent.includes("واردات المعلمين")).click()'); await sleep(1200);
+  C.inboxList = await js('document.querySelector("table[aria-label=\\"واردات المعلمين\\"]")?.innerText ?? null'); await shot(win, '06-desktop-inbox');
+  await js('document.querySelector("tr.clickable").click()'); await sleep(1200); C.review = await js('document.querySelector(".att-sheet")?.innerText.slice(0,600)'); await shot(win, '07-desktop-review');
+  await click('تأكيد وحفظ'); await sleep(1500); C.afterConfirm = await js('document.querySelector(".banner.info")?.textContent ?? null');
+  C.desktopAfterConfirm = await sheetNow();
+  C.desktopMemo = await js(`(async()=>{const l=await window.mishkat.invoke('students.list',{search:'أحمد'});const p=(await window.mishkat.invoke('memo.progress',{studentId:l.rows[0].id})).progress;return [l.rows[0].givenName,p.summary.memorizedAyat,p.records[0]?.rangeText]})()`);
+  await pclick('ما أرسلته'); await sleep(1200); C.phoneSentTab = await pj('document.getElementById("app").innerText.slice(0,300)'); await shot(ph, '08-phone-confirmed');
 
-  // ---- back on the desktop
-  C.desktopSheet = await js(`(async()=>{const g=(await window.mishkat.invoke('groups.list',{status:'active'})).rows[0];const t=new Date().toISOString().slice(0,10);const s=(await window.mishkat.invoke('attendance.sheet',{groupId:g.id,date:t})).sheet;return s.rows.map(r=>[r.name,r.status,r.lateMinutes])})()`);
-  C.desktopMemo = await js(`(async()=>{const l=await window.mishkat.invoke('students.list',{limit:1});const p=(await window.mishkat.invoke('memo.progress',{studentId:l.rows[0].id})).progress;return [l.rows[0].givenName,p.summary.memorizedAyat,p.records[0]?.rangeText]})()`);
   const fin = await ph.webContents.executeJavaScript(`fetch('/api/finance',{headers:{Authorization:'Bearer '+localStorage.getItem('mishkat_phone_token')}}).then(r=>r.status)`); C.financeFromPhone = fin;
-  const st2 = await call('phone.status'); C.devices = st2.devices.map((d) => [d.name, !!d.revokedAt]);
-  await call('phone.revoke', { id: st2.devices[0].id }); const after = await ph.webContents.executeJavaScript(`fetch('/api/me',{headers:{Authorization:'Bearer '+localStorage.getItem('mishkat_phone_token')}}).then(r=>r.status)`); C.afterRevoke = after;
-  C.auditActors = await js(`(async()=>{return 'n/a'})()`);
+  const st2 = await call('phone.status'); C.devices = st2.devices.map((d) => [d.name, d.teacher, !!d.revokedAt]);
+  await call('phone.revoke', { id: st2.devices[0].id }); C.afterRevoke = await ph.webContents.executeJavaScript(`fetch('/api/me',{headers:{Authorization:'Bearer '+localStorage.getItem('mishkat_phone_token')}}).then(r=>r.status)`);
   await call('phone.disable'); C.afterOff = (await call('phone.status')).running;
-  C.overflowPhone = null;
   fs.writeFileSync(path.join(base, 'report.json'), JSON.stringify(report, null, 2)); app.exit(0);
 });

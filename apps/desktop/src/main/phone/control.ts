@@ -49,6 +49,6 @@ export function createPhoneControl(d: PhoneControlDeps) {
   async function disable(): Promise<PhoneStatus> { lastError = undefined; if (svc) await svc.stop(); svc = null; d.settings.set({ phoneEnabled: false }); return status(); }
   /** At program start: turn it on again only if it was on when the program closed. Failures are silent (the settings page shows the state). */
   async function restore(): Promise<void> { if (d.settings.get().phoneEnabled) await enable(); }
-  return { status, enable, disable, restore, newCode: (b: string[] | 'all') => (svc?.running() ? svc.newPairingCode(b) : ({ ok: false, error: 'not_running' } as const)), revoke: (id: string, by: string) => (svc ? svc.revoke(id, by) : false), stop: async () => { if (svc) await svc.stop(); } };
+  return { status, enable, disable, restore, newCode: (staffId: string) => (svc?.running() ? svc.newPairingCode(staffId) : ({ ok: false, error: 'not_running' } as const)), revoke: (id: string, by: string) => (svc ? svc.revoke(id, by) : false), stop: async () => { if (svc) await svc.stop(); } };
 }
 export type PhoneControl = ReturnType<typeof createPhoneControl>;

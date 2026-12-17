@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:https';
-import { openDb, migrate, runSetup, generateRecoveryKey, type Protector } from '@mishkat/db';
+import { openDb, migrate, runSetup, generateRecoveryKey, createStaff, type Protector } from '@mishkat/db';
 import { createPhoneControl, lanAddresses, type PhoneControl } from '../src/main/phone/control';
 import { certInfo } from '../src/main/phone/cert';
 
@@ -13,9 +13,12 @@ const xor = (b: Buffer) => Buffer.from(b.map((x) => x ^ 0x5a)); const prot: Prot
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'mishkat-ph-')); const db = openDb(':memory:'); migrate(db);
   const { tenantId } = runSetup(db, { admin: { givenName: 'م', familyName: 'ب', username: 'user1', password: 'a-long-test-password' }, association: { name: 'ج' }, branches: [{ name: 'فرع' }], year: { name: '2026-2027', startDate: '2026-09-01', endDate: '2027-06-30' } }, generateRecoveryKey().key, { argon2: FAST });
+  const branch = (db.prepare('SELECT id FROM branch').get() as { id: string }).id;
+  const st = createStaff({ db, tenantId, actorId: 'u1', assignments: [{ role: 'director', branchId: null }] }, { givenName: 'أحمد', familyName: 'المعلم', birthDate: null, phone: null, branchId: branch, position: 'teacher', kind: 'volunteer' });
+  if (!st.ok) throw new Error('staff'); const teacherId = st.id;
   let saved: { phoneEnabled?: boolean } = {}; let ips = ['127.0.0.1'];
   const c = createPhoneControl({ db, dataDir: dir, protector: prot, tenantId: () => tenantId, settings: { get: () => saved, set: (v) => { saved = { ...saved, ...v }; } }, listIps: () => ips, startPort: 0 });
-  return { dir, c, saved: () => saved, setIps: (x: string[]) => { ips = x; } };
+  return { dir, c, teacherId, saved: () => saved, setIps: (x: string[]) => { ips = x; } };
 }
 const get = (port: number) => new Promise<number>((res, rej) => { const q = request({ host: '127.0.0.1', port, path: '/', rejectUnauthorized: false }, (r) => { r.resume(); r.on('end', () => res(r.statusCode ?? 0)); }); q.on('error', rej); q.end(); });
 
@@ -33,8 +36,8 @@ describe('switching the phone page on and off', () => {
   });
   it('says so when there is no network, and does not start', async () => { s.setIps([]); expect(await c.enable()).toMatchObject({ enabled: false, running: false, error: 'no_network' }); });
   it('pairing codes exist only while it runs; restore() turns it on again only if it was on', async () => {
-    expect(c.newCode('all')).toEqual({ ok: false, error: 'not_running' }); await c.restore(); expect(c.status().running).toBe(false);
-    await c.enable(); expect(c.newCode('all')).toMatchObject({ ok: true }); await c.stop();
+    expect(c.newCode(s.teacherId)).toEqual({ ok: false, error: 'not_running' }); await c.restore(); expect(c.status().running).toBe(false);
+    await c.enable(); expect(c.newCode(s.teacherId)).toMatchObject({ ok: true }); await c.stop();
   });
   it('lists the private IPv4 addresses of this PC without throwing', () => { expect(Array.isArray(lanAddresses())).toBe(true); for (const ip of lanAddresses()) expect(ip).toMatch(/^\d+\.\d+\.\d+\.\d+$/); });
 });

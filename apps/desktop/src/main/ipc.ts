@@ -14,6 +14,7 @@ import {
   enrollmentReport, attendanceReport, activityReport,
   getSheet, saveSheet, cancelSession, correctRecord, groupHistory, studentAttendance, ATT_STATUSES,
   todayOverview, getMemoSettings, saveMemoSettings, scaleList, previewStudentUpdate, commitStudentUpdate, yearOverview, startNewYear, carryOverPlan, carryOver,
+  pendingSubmissionCount, listSubmissions, getSubmission, confirmSubmission, rejectSubmission,
   listGuardians, issueGuardianCode, revokeGuardianCode, guardianHasCode, addGuardian, updateGuardian, removeGuardian, whatsappTarget, logMessage, previewGuardianImport, commitGuardianImport,
   listGroups, getGroup, createGroup, updateGroup, setGroupStatus, assignTeacher, removeTeacher, assignableTeachers, unassignedStudents, enrollStudent, leaveGroup, studentGroups, groupsOfTeacher,
   listStaff, getStaff, createStaff, updateStaff, archiveStaff, unarchiveStaff, setPhoto, getPhoto, removePhoto, profileActivity,
@@ -177,7 +178,12 @@ const schemas = {
   'phone.status': z.object({}).strict(),
   'phone.enable': z.object({}).strict(),
   'phone.disable': z.object({}).strict(),
-  'phone.newCode': z.object({ branchId: text(64) }).strict(),
+  'phone.newCode': z.object({ staffId: text(64) }).strict(),
+  'teacherSub.count': z.object({}).strict(),
+  'teacherSub.list': z.object({ status: z.enum(['pending', 'decided']) }).strict(),
+  'teacherSub.get': z.object({ id: text(64) }).strict(),
+  'teacherSub.confirm': z.object({ id: text(64), expectedVersion: z.number().int().min(1), startTime: text(5), endTime: text(5), attendance: z.array(z.object({ studentId: text(64), status: z.enum(ATT_STATUSES), lateMinutes: z.number().int().min(0).max(600).nullable().optional(), note: text(300).nullable().optional() }).strip()).max(1000), memo: z.array(z.object({ studentId: text(64), type: z.enum(MEMO_TYPES), start: z.object({ surah: z.number().int(), ayah: z.number().int() }).strict(), end: z.object({ surah: z.number().int(), ayah: z.number().int() }).strict(), evalRank: z.number().int().nullable(), comment: text(300).nullable().optional() }).strict()).max(1000) }).strict(),
+  'teacherSub.reject': z.object({ id: text(64), reason: text(500) }).strict(),
   'phone.revoke': z.object({ id: text(64) }).strict(),
   'students.list': z.object({
     search: text(200).optional(), branchId: text(64).optional(), status: z.enum(STUDENT_STATUSES).optional(),
@@ -741,13 +747,19 @@ export function createDispatcher(d: Deps) {
       case 'settings.logoSet': { const s = need(); return saveLogo(sctx(s), (data as { dataUrl: string | null }).dataUrl); }
       case 'memo.settingsGet': { const s = need(); const m = getMemoSettings(sctx(s)); return { passRank: m.passRank, version: m.version, scale: scaleList(m), canEdit: authorize(s.assignments, 'settings.manage', null).allowed }; }
       case 'memo.settingsSet': { const s = need(); const p = data as { passRank: number; expectedVersion: number; labels: Record<string, string> }; return saveMemoSettings(sctx(s), { passRank: p.passRank, expectedVersion: p.expectedVersion, labels: Object.fromEntries(Object.entries(p.labels).map(([k, v]) => [Number(k), v])) }); }
+      case 'teacherSub.count': { const s = need(); return { count: pendingSubmissionCount(sctx(s)) }; }
+      case 'teacherSub.list': { const s = need(); return { rows: listSubmissions(sctx(s), { status: (data as { status: 'pending' | 'decided' }).status }) }; }
+      case 'teacherSub.get': { const s = need(); return { submission: getSubmission(sctx(s), (data as { id: string }).id) }; }
+      case 'teacherSub.confirm': { const s = need(); const p = data as { id: string } & Parameters<typeof confirmSubmission>[2]; return confirmSubmission(sctx(s), p.id, p); }
+      case 'teacherSub.reject': { const s = need(); const p = data as { id: string; reason: string }; return rejectSubmission(sctx(s), p.id, p.reason); }
       case 'phone.status': case 'phone.enable': case 'phone.disable': case 'phone.newCode': case 'phone.revoke': {
         const s = need(); if (!authorize(s.assignments, 'settings.manage', null).allowed || !d.phone) throw new IpcError('forbidden');
         const branches = visibleBranches(d.db, s.assignments);
-        if (ch === 'phone.status') return { ...d.phone.status(), branches };
-        if (ch === 'phone.enable') { const r = await d.phone.enable(); appendAudit(d.db, { tenant_id: d.tenantId() ?? '', at: clock(), actor_id: s.userId, actor_role: 'director', branch_id: null, action: 'phone.enable', entity_type: 'phone', entity_id: 'server', before_json: null, after_json: JSON.stringify({ running: r.running }), reason: null }); return { ...r, branches }; }
-        if (ch === 'phone.disable') { const r = await d.phone.disable(); appendAudit(d.db, { tenant_id: d.tenantId() ?? '', at: clock(), actor_id: s.userId, actor_role: 'director', branch_id: null, action: 'phone.disable', entity_type: 'phone', entity_id: 'server', before_json: null, after_json: null, reason: null }); return { ...r, branches }; }
-        if (ch === 'phone.newCode') { const p = data as { branchId: string }; if (p.branchId !== 'all' && !branches.some((b) => b.id === p.branchId)) return { ok: false, error: 'no_branch' }; return d.phone.newCode(p.branchId === 'all' ? 'all' : [p.branchId]); }
+        const teachers = listStaff(sctx(s), { position: 'teacher', archived: 'active', limit: 500 }).rows.map((t) => ({ id: t.id, name: `${t.givenName} ${t.familyName}`, branchName: t.branchName }));
+        if (ch === 'phone.status') return { ...d.phone.status(), branches, teachers };
+        if (ch === 'phone.enable') { const r = await d.phone.enable(); appendAudit(d.db, { tenant_id: d.tenantId() ?? '', at: clock(), actor_id: s.userId, actor_role: 'director', branch_id: null, action: 'phone.enable', entity_type: 'phone', entity_id: 'server', before_json: null, after_json: JSON.stringify({ running: r.running }), reason: null }); return { ...r, branches, teachers }; }
+        if (ch === 'phone.disable') { const r = await d.phone.disable(); appendAudit(d.db, { tenant_id: d.tenantId() ?? '', at: clock(), actor_id: s.userId, actor_role: 'director', branch_id: null, action: 'phone.disable', entity_type: 'phone', entity_id: 'server', before_json: null, after_json: null, reason: null }); return { ...r, branches, teachers }; }
+        if (ch === 'phone.newCode') { const p = data as { staffId: string }; return d.phone.newCode(p.staffId); }
         const p = data as { id: string }; return { ok: d.phone.revoke(p.id, s.userId) };
       }
       case 'students.list': {

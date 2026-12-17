@@ -39,7 +39,7 @@ describe('guardian app over the private network (prototype)', () => {
   it('signs in with phone + code and shows only that guardian\'s own children, read-only', async () => {
     const l = await w.call('POST', '/api/g/login', { phone: '0550 123 456', code: w.code }); expect(l.status).toBe(200); const t = l.body.token as string; expect(t.length).toBeGreaterThan(30);
     const me = await w.call('GET', '/api/g/me', undefined, t); expect(me.status).toBe(200); expect(me.body.children.map((c: { name: string }) => c.name)).toEqual(['طالب1 اختبار']); expect(JSON.stringify(me.body)).not.toContain('طالب2'); expect(JSON.stringify(me.body)).not.toMatch(/phone|0661234567|0550123456/);
-    for (const [m, p] of [['POST', '/api/attendance'], ['POST', '/api/memo'], ['GET', '/api/students'], ['GET', '/api/groups']] as const) expect((await w.call(m, p, {}, t)).status).toBe(401); // a guardian token opens nothing of the staff phone API
+    for (const [m, p] of [['POST', '/api/submit'], ['GET', '/api/sheet'], ['GET', '/api/submissions'], ['GET', '/api/groups']] as const) expect((await w.call(m, p, {}, t)).status).toBe(401); // a guardian token opens nothing of the staff phone API
   });
   it('wrong phone or code gives one generic answer; a guardian token is not valid for staff routes and logout ends the session', async () => {
     const a = await w.call('POST', '/api/g/login', { phone: '0550123456', code: 'AAAA-AAAA' }); const b = await w.call('POST', '/api/g/login', { phone: '0699999999', code: w.code });

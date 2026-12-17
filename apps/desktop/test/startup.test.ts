@@ -30,8 +30,8 @@ function oldInstall() {
 
 describe('pendingMigrations', () => {
   it('lists unapplied versions, and everything for an empty database', () => {
-    const o = oldInstall(); expect(pendingMigrations(o.db, MIG)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    const fresh = openDb(':memory:'); expect(pendingMigrations(fresh, MIG)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]); migrate(fresh, MIG); expect(pendingMigrations(fresh, MIG)).toEqual([]);
+    const o = oldInstall(); expect(pendingMigrations(o.db, MIG)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    const fresh = openDb(':memory:'); expect(pendingMigrations(fresh, MIG)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]); migrate(fresh, MIG); expect(pendingMigrations(fresh, MIG)).toEqual([]);
   });
 });
 
@@ -39,7 +39,7 @@ describe('safeMigrate (BR-043)', () => {
   it('backs up an existing installation with a verified, openable backup, then upgrades it keeping all data', async () => {
     const o = oldInstall();
     const r = await safeMigrate({ db: o.db, migrationsDir: MIG, dataDir: o.dir, protector: prot, backupFolder: o.backups });
-    expect(r).toEqual({ ok: true, ran: [4, 5, 6, 7, 8, 9, 10, 11, 12], backedUp: true });
+    expect(r).toEqual({ ok: true, ran: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13], backedUp: true });
     const files = readdirSync(o.backups); expect(files).toHaveLength(1); expect(files[0]).toMatch(/^mishkat-before-update-.*\.mshkbk$/);
     expect(verifyBackup(readFileSync(join(o.backups, files[0]!)), { kind: 'recovery', key: o.rk.key }, o.tenantId).ok).toBe(true);
     expect(o.db.prepare('SELECT count(*) c FROM payment').get()).toEqual({ c: 0 }); // new tables exist
@@ -54,19 +54,19 @@ describe('safeMigrate (BR-043)', () => {
   });
   it('does NOT migrate when no backup folder is configured', async () => {
     const o = oldInstall(); const r = await safeMigrate({ db: o.db, migrationsDir: MIG, dataDir: o.dir, protector: prot, backupFolder: null });
-    expect(r).toEqual({ ok: false, error: 'backup_not_configured' }); expect(pendingMigrations(o.db, MIG)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(r).toEqual({ ok: false, error: 'backup_not_configured' }); expect(pendingMigrations(o.db, MIG)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
   });
   it('does NOT migrate when the recovery key cannot be loaded', async () => {
     const o = oldInstall(); const r = await safeMigrate({ db: o.db, migrationsDir: MIG, dataDir: o.dir, protector: { ...prot, available: () => false }, backupFolder: o.backups });
-    expect(r).toEqual({ ok: false, error: 'backup_not_configured' }); expect(pendingMigrations(o.db, MIG)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(r).toEqual({ ok: false, error: 'backup_not_configured' }); expect(pendingMigrations(o.db, MIG)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
   });
   it('does NOT migrate when the backup cannot be written, and the data is untouched', async () => {
     const o = oldInstall(); const blocker = join(o.dir, 'blocker'); writeFileSync(blocker, 'x');
     const r = await safeMigrate({ db: o.db, migrationsDir: MIG, dataDir: o.dir, protector: prot, backupFolder: join(blocker, 'sub') });
-    expect(r).toEqual({ ok: false, error: 'backup_failed' }); expect(pendingMigrations(o.db, MIG)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12]); expect(o.db.prepare('SELECT count(*) c FROM association').get()).toEqual({ c: 1 });
+    expect(r).toEqual({ ok: false, error: 'backup_failed' }); expect(pendingMigrations(o.db, MIG)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13]); expect(o.db.prepare('SELECT count(*) c FROM association').get()).toEqual({ c: 1 });
   });
   it('a brand-new database needs no backup and is simply created', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'mishkat-new-')); const db = openDb(join(dir, 'm.db'));
-    expect(await safeMigrate({ db, migrationsDir: MIG, dataDir: dir, protector: prot, backupFolder: null })).toEqual({ ok: true, ran: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], backedUp: false });
+    expect(await safeMigrate({ db, migrationsDir: MIG, dataDir: dir, protector: prot, backupFolder: null })).toEqual({ ok: true, ran: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], backedUp: false });
   });
 });

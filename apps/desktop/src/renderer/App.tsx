@@ -15,6 +15,7 @@ import { Staff } from './Staff';
 import { Backups } from './Backups';
 import { SettingsScreen } from './SettingsScreen';
 import { Accounts } from './Accounts';
+import { TeacherInbox } from './TeacherInbox';
 
 /** Logo mark (docs/brand/mishkat-mark.svg). The flame is the only brass element. */
 /** The association's own logo when one was added; otherwise the MISHKAT mark. */
@@ -143,7 +144,10 @@ function BackupStatus({ canBackup, refreshKey }: { canBackup: boolean; refreshKe
 
 function Shell({ user, onLogout, onRefreshUser, backupOk = true }: { user: UserView; onLogout: () => void; onRefreshUser: () => void; backupOk?: boolean }) {
   const today = new Intl.DateTimeFormat('ar-DZ-u-nu-latn', { dateStyle: 'full' }).format(new Date());
-  const [page, setPage] = useState<'home' | 'students' | 'import' | 'gimport' | 'uimport' | 'finance' | 'staff' | 'groups' | 'attendance' | 'reports' | 'memo' | 'backups' | 'accounts' | 'settings'>('home');
+  const [page, setPage] = useState<'home' | 'students' | 'import' | 'gimport' | 'uimport' | 'finance' | 'staff' | 'groups' | 'attendance' | 'inbox' | 'reports' | 'memo' | 'backups' | 'accounts' | 'settings'>('home');
+  const [inboxCount, setInboxCount] = useState(0);
+  const canInbox = user.permissions.includes('attendance.record');
+  useEffect(() => { if (!canInbox) return; const get = () => (window.mishkat.invoke('teacherSub.count') as Promise<{ count: number }>).then((r) => setInboxCount(r.count)).catch(() => undefined); get(); const t = setInterval(get, 30000); return () => clearInterval(t); }, [canInbox]);
   const [startNew, setStartNew] = useState(false);
   const [groupDraft, setGroupDraft] = useState<{ id: string; name: string; branchId: string } | null>(null);
   const [scope, setScope] = useState('');
@@ -167,6 +171,7 @@ function Shell({ user, onLogout, onRefreshUser, backupOk = true }: { user: UserV
           {user.permissions.includes('staff.view') && <a href="#staff" aria-current={page === 'staff' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); setPage('staff'); }}>المعلمون</a>}
           {(user.permissions.includes('group.view') || user.permissions.includes('enrollment.manage')) && <a href="#groups" aria-current={page === 'groups' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); setPage('groups'); }}>الأفواج</a>}
           {user.permissions.includes('attendance.view') && <a href="#attendance" aria-current={page === 'attendance' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); setPage('attendance'); }}>الحضور</a>}
+          {canInbox && <a href="#inbox" aria-current={page === 'inbox' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); setPage('inbox'); }}>واردات المعلمين{inboxCount > 0 && <span className="nav-count num">{inboxCount}</span>}</a>}
           {user.permissions.includes('memorization.view') && <a href="#memo" aria-current={page === 'memo' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); setPage('memo'); }}>الحفظ والتقييم</a>}
           {user.permissions.includes('finance.manage') && <a href="#finance" aria-current={page === 'finance' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); setPage('finance'); }}>المال</a>}
           {NAV.map((n) => <span key={n} aria-disabled="true">{n}<small>قريباً</small></span>)}
@@ -181,13 +186,13 @@ function Shell({ user, onLogout, onRefreshUser, backupOk = true }: { user: UserV
       </aside>
       <div className="main">
         <header className="topbar">
-          <h1>{page === 'home' ? 'الرئيسية' : page === 'students' ? 'الطلاب' : page === 'finance' ? 'المال' : page === 'staff' ? 'المعلمون' : page === 'groups' ? 'الأفواج' : page === 'attendance' ? 'الحضور' : page === 'reports' ? 'التقارير' : page === 'memo' ? 'الحفظ والتقييم' : page === 'backups' ? 'النسخ الاحتياطي' : page === 'settings' ? 'الإعدادات' : page === 'accounts' ? 'الحسابات' : 'استيراد الطلاب من Excel'}</h1><span className="sp" />
+          <h1>{page === 'home' ? 'الرئيسية' : page === 'students' ? 'الطلاب' : page === 'finance' ? 'المال' : page === 'staff' ? 'المعلمون' : page === 'groups' ? 'الأفواج' : page === 'attendance' ? 'الحضور' : page === 'inbox' ? 'واردات المعلمين' : page === 'reports' ? 'التقارير' : page === 'memo' ? 'الحفظ والتقييم' : page === 'backups' ? 'النسخ الاحتياطي' : page === 'settings' ? 'الإعدادات' : page === 'accounts' ? 'الحسابات' : 'استيراد الطلاب من Excel'}</h1><span className="sp" />
           <BackupStatus canBackup={user.roles.includes('director')} refreshKey={backupOk ? 0 : 1} />
           <span className="date">{today}</span>
           <button className="btn" onClick={onLogout}>تسجيل الخروج</button>
         </header>
         <main className="content page-in" key={page}>
-          {page === 'settings' ? <SettingsScreen onRenamed={onRefreshUser} /> : page === 'accounts' ? <Accounts canAudit={user.permissions.includes('audit.view')} /> : page === 'backups' ? <Backups /> : page === 'staff' ? <Staff user={user} scope={scope} onNewGroup={(t) => { setGroupDraft(t); setPage('groups'); }} /> : page === 'groups' ? <Groups user={user} scope={scope} draft={groupDraft} onDraftUsed={() => setGroupDraft(null)} /> : page === 'attendance' ? <Attendance user={user} scope={scope} /> : page === 'reports' ? <Reports user={user} scope={scope} /> : page === 'memo' ? <Memorization user={user} scope={scope} /> : page === 'finance' ? <Finance user={user} scope={scope} /> : page === 'import' ? <ImportScreen user={user} scope={scope} onDone={() => setPage('students')} /> : page === 'gimport' ? <GuardianImport onBack={() => setPage('students')} /> : page === 'uimport' ? <UpdateImport onBack={() => setPage('students')} /> : page === 'students' ? <Students user={user} scope={scope} startNew={startNew} onStartedNew={() => setStartNew(false)} onImport={() => setPage('import')} onImportGuardians={() => setPage('gimport')} onUpdateImport={() => setPage('uimport')} /> : <Home user={user} scope={scope} go={(pg, add) => { if (add) setStartNew(true); setPage(pg); }} />}
+          {page === 'settings' ? <SettingsScreen onRenamed={onRefreshUser} /> : page === 'accounts' ? <Accounts canAudit={user.permissions.includes('audit.view')} /> : page === 'backups' ? <Backups /> : page === 'staff' ? <Staff user={user} scope={scope} onNewGroup={(t) => { setGroupDraft(t); setPage('groups'); }} /> : page === 'groups' ? <Groups user={user} scope={scope} draft={groupDraft} onDraftUsed={() => setGroupDraft(null)} /> : page === 'attendance' ? <Attendance user={user} scope={scope} /> : page === 'inbox' ? <TeacherInbox onCount={setInboxCount} /> : page === 'reports' ? <Reports user={user} scope={scope} /> : page === 'memo' ? <Memorization user={user} scope={scope} /> : page === 'finance' ? <Finance user={user} scope={scope} /> : page === 'import' ? <ImportScreen user={user} scope={scope} onDone={() => setPage('students')} /> : page === 'gimport' ? <GuardianImport onBack={() => setPage('students')} /> : page === 'uimport' ? <UpdateImport onBack={() => setPage('students')} /> : page === 'students' ? <Students user={user} scope={scope} startNew={startNew} onStartedNew={() => setStartNew(false)} onImport={() => setPage('import')} onImportGuardians={() => setPage('gimport')} onUpdateImport={() => setPage('uimport')} /> : <Home user={user} scope={scope} go={(pg, add) => { if (add) setStartNew(true); setPage(pg); }} />}
         </main>
       </div>
     </div>

@@ -1,0 +1,2 @@
+# Database migrations are checksummed when applied: keep them byte-for-byte identical on every checkout (LF), whatever core.autocrlf says.
+packages/db/migrations/*.sql text eol=lf

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { mkdtempSync, writeFileSync, cpSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, cpSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, migrate, newId, appendAudit, verifyAuditLog, type Db } from '../src';
@@ -50,6 +50,17 @@ describe('migrations', () => {
     expect(migrate(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
     expect(migrate(db)).toEqual([]);
     expect(db.prepare('SELECT count(*) c FROM schema_migration').get()).toEqual({ c: 13 });
+  });
+  it('a Windows checkout that turned LF into CRLF is NOT taken for an edit, either way round', () => {
+    const src = join(__dirname, '../migrations'); const lf = mkdtempSync(join(tmpdir(), 'mig-lf-')), crlf = mkdtempSync(join(tmpdir(), 'mig-crlf-'));
+    cpSync(src, lf, { recursive: true });
+    for (const f of readdirSync(src)) writeFileSync(join(crlf, f), readFileSync(join(src, f), 'utf8').replace(/\r?\n/g, '\r\n'));
+    const a = openDb(':memory:'); expect(migrate(a, lf)).toHaveLength(13); expect(migrate(a, crlf)).toEqual([]); // applied with LF, run with CRLF files
+    const b = openDb(':memory:'); expect(migrate(b, crlf)).toHaveLength(13); expect(migrate(b, lf)).toEqual([]); // and the reverse
+    const sums = (d: Db) => d.prepare('SELECT checksum FROM schema_migration ORDER BY version').all(); expect(sums(a)).toEqual(sums(b));
+  });
+  it('the migration files themselves are stored with LF endings (see .gitattributes)', () => {
+    const src = join(__dirname, '../migrations'); for (const f of readdirSync(src)) expect(readFileSync(join(src, f)).includes(0x0d), f).toBe(false);
   });
   it('refuse to run if an applied migration file was edited', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mig-'));

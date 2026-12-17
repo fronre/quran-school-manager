@@ -30,7 +30,9 @@ export function migrate(db: Db, dir: string = defaultMigrationsDir()): number[] 
   if (hasTable) for (const r of db.prepare('SELECT version, checksum FROM schema_migration').all() as { version: number; checksum: string }[]) applied.set(r.version, r.checksum);
   const ran: number[] = [];
   for (const f of files) {
-    const version = Number(f.slice(0, 3)); const body = readFileSync(join(dir, f), 'utf8'); const checksum = sha256(body);
+    // Line endings are normalized before hashing: a Windows checkout with core.autocrlf=true turns LF into CRLF, which would otherwise make every
+    // applied migration look "modified" and stop the program from opening existing data. Every checksum stored so far was taken on LF text, so this is backward compatible.
+    const version = Number(f.slice(0, 3)); const body = readFileSync(join(dir, f), 'utf8').replace(/\r\n/g, '\n'); const checksum = sha256(body);
     const prev = applied.get(version);
     if (prev !== undefined) { if (prev !== checksum) throw new Error(`Migration ${f} was modified after being applied`); continue; }
     db.transaction(() => {

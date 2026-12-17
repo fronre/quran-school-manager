@@ -2,7 +2,7 @@ import {
   authorize, validateRange, ordinalOf, rangeText, refOf, memorizedSet, memorizedCount, surahPieces, QURAN_DATASET_VERSION, MEMO_TYPES, SURAHS, TOTAL_AYAT,
   type AyahRange, type MemoType, type MemoRecordLite,
 } from '@mishkat/domain';
-import { appendAudit, newId, nowIso } from './index';
+import { appendAudit, newId, nowIso, localDay } from './index';
 import { getMemoSettings, scaleList } from './appsettings';
 import type { Ctx } from './students';
 
@@ -30,7 +30,7 @@ export function recordMemorization(c: Ctx, i: MemoInput): MemoResult<{ id: strin
   let label: string | null = null; const scale = getMemoSettings(c);
   if (i.evalRank !== null) { label = scale.labels[i.evalRank] ?? null; if (!label) return { ok: false, error: 'invalid_eval' }; }
   else if (i.type === 'new') return { ok: false, error: 'eval_required' }; // a new memorization without an evaluation could never count (BR-035)
-  const now = clock(c); if (i.date > now.slice(0, 10)) return { ok: false, error: 'future_date' };
+  const now = clock(c); if (i.date > localDay(now)) return { ok: false, error: 'future_date' };
   const enr = c.db.prepare(`SELECT e.id, e.group_id AS groupId FROM enrollment e WHERE e.student_id = ? AND e.deleted_at IS NULL AND e.start_date <= ? AND ifnull(e.end_date, '9999-12-31') >= ?`).get(i.studentId, i.date, i.date) as { id: string; groupId: string } | undefined;
   if (!enr) return { ok: false, error: 'not_enrolled' };
   const id = newId(), s = ordinalOf(i.range.start), e = ordinalOf(i.range.end);

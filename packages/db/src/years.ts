@@ -1,5 +1,5 @@
 import { authorize } from '@mishkat/domain';
-import { appendAudit, newId, nowIso } from './index';
+import { appendAudit, newId, nowIso, localDay } from './index';
 import type { Ctx } from './students';
 
 /** End of academic year (OD-025, default: explicit, audited, nothing automatic). Closing the year ends every open enrollment at the end of the year (reason "year_end"), closes the year
@@ -31,7 +31,7 @@ export function startNewYear(c: Ctx, i: NewYearInput): YearResult<{ yearId: stri
   if (i.startDate <= old.endDate) return { ok: false, error: 'overlap' }; // the new year must begin after the closing one ends
   if (c.db.prepare('SELECT 1 FROM academic_year WHERE tenant_id = ? AND name = ? AND deleted_at IS NULL').get(c.tenantId, name)) return { ok: false, error: 'duplicate_name' };
   if (c.db.prepare('SELECT 1 FROM academic_year WHERE tenant_id = ? AND deleted_at IS NULL AND start_date <= ? AND ? <= end_date').get(c.tenantId, i.endDate, i.startDate)) return { ok: false, error: 'overlap' };
-  const now = clock(c); const today = now.slice(0, 10); const yearId = newId(); let copied = 0; let ended = 0;
+  const now = clock(c); const today = localDay(now); const yearId = newId(); let copied = 0; let ended = 0;
   c.db.transaction(() => {
     const cut = today < old.endDate ? today : old.endDate; // closing early: enrollments end today; otherwise at the year's end
     ended = c.db.prepare("UPDATE enrollment SET end_date = max(start_date, ?), end_reason = 'year_end', updated_at = ?, updated_by = ?, version = version + 1 WHERE academic_year_id = ? AND end_date IS NULL AND deleted_at IS NULL").run(cut, now, c.actorId, old.id).changes;

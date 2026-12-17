@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { authorize, branchFilter, fullNameKey, isJpeg, validateStaff, PHOTO, STAFF_POSITIONS, type StaffInput, type StaffIssue, type StaffPosition, type StaffKind } from '@mishkat/domain';
-import { appendAudit, newId, nowIso } from './index';
+import { appendAudit, newId, nowIso, localDay } from './index';
 import type { Ctx } from './students';
 
 /** Teachers/staff profiles, photos with consent, and the activity log of a profile.
@@ -53,7 +53,7 @@ const branchOk = (c: Ctx, id: string) => !!c.db.prepare('SELECT 1 FROM branch WH
 export function createStaff(c: Ctx, raw: StaffInput): StaffResult<{ id: string }> {
   const i = clean(raw); const now = clock(c);
   if (!authorize(c.assignments, 'staff.edit', i.branchId).allowed) return { ok: false, error: 'forbidden' };
-  const issues = validateStaff(i, now.slice(0, 10)); if (issues.length) return { ok: false, error: 'invalid', issues };
+  const issues = validateStaff(i, localDay(now)); if (issues.length) return { ok: false, error: 'invalid', issues };
   if (!branchOk(c, i.branchId)) return { ok: false, error: 'branch_not_found' };
   const pid = newId(), id = newId();
   c.db.transaction(() => {
@@ -70,7 +70,7 @@ export function updateStaff(c: Ctx, id: string, expectedVersion: number, raw: St
   if (!authorize(c.assignments, 'staff.edit', cur.branchId).allowed) return { ok: false, error: 'forbidden' };
   if (cur.archivedAt) return { ok: false, error: 'archived' };
   const i = clean(raw); const now = clock(c);
-  const issues = validateStaff(i, now.slice(0, 10)); if (issues.length) return { ok: false, error: 'invalid', issues };
+  const issues = validateStaff(i, localDay(now)); if (issues.length) return { ok: false, error: 'invalid', issues };
   if (cur.version !== expectedVersion) return { ok: false, error: 'conflict' };
   if (i.branchId !== cur.branchId) { // moving a teacher to the other branch is a Director-level action
     if (!authorize(c.assignments, 'staff.edit', i.branchId).allowed || !authorize(c.assignments, 'enrollment.transfer_cross_branch', null).allowed) return { ok: false, error: 'forbidden' };

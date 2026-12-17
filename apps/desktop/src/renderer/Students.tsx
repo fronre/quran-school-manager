@@ -5,7 +5,7 @@ import { StudentProfile } from './StudentProfile';
 import { api, studentsWord, STATUS_LABEL, STATUS_TONE, STUDENT_ERROR_TEXT, STUDENT_ISSUE_TEXT, type StudentRow, type UserView } from './api';
 
 const PAGE = 50;
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }; // local day, not UTC
 
 function Badge({ status, archived }: { status: StudentStatus; archived: boolean }) {
   return <span className={`badge ${archived ? 'neutral' : STATUS_TONE[status]}`}><i aria-hidden="true" />{archived ? 'مؤرشف' : STATUS_LABEL[status]}</span>;

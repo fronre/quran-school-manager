@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { SURAHS, MEMO_TYPES, type Assignment } from '@mishkat/domain';
 import {
-  newId, nowIso, appendAudit, getMemoSettings, scaleList, guardianSignIn, guardianChildren, teacherGroups, teacherSheet, submitFromPhone, teacherSubmissions, type Db, type Ctx,
+  newId, nowIso, localDay, appendAudit, getMemoSettings, scaleList, guardianSignIn, guardianChildren, teacherGroups, teacherSheet, submitFromPhone, teacherSubmissions, type Db, type Ctx,
 } from '@mishkat/db';
 import { phonePage } from './page';
 import { guardianPage } from './guardianpage';
@@ -122,7 +122,7 @@ export function createPhoneService(d: PhoneDeps) {
       }
       const dev = auth(req); if (!dev) return json(res, 401, { error: 'unauthorized' });
       if (!dev.staffId) return json(res, 401, { error: 'needs_teacher' }); // phones paired before OD-060 (branch-wide) must be paired again for a teacher
-      const td = { id: dev.id, staffId: dev.staffId }; const tenant = d.tenantId() ?? ''; const today = clock().slice(0, 10);
+      const td = { id: dev.id, staffId: dev.staffId }; const tenant = d.tenantId() ?? ''; const today = localDay(clock());
       if (method === 'GET' && url.pathname === '/api/me') {
         const assoc = (d.db.prepare('SELECT name FROM association LIMIT 1').get() as { name: string } | undefined)?.name ?? '';
         const teacher = (d.db.prepare("SELECT p.given_name || ' ' || p.family_name AS n FROM staff_member sm JOIN person p ON p.id = sm.person_id WHERE sm.id = ?").get(dev.staffId) as { n: string } | undefined)?.n ?? '';

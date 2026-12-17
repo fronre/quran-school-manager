@@ -1,5 +1,5 @@
 import { authorize, type Permission } from '@mishkat/domain';
-import { appendAudit, newId, nowIso } from './index';
+import { appendAudit, newId, nowIso, localDay } from './index';
 import type { Ctx } from './students';
 
 /** Groups (الأفواج): a group belongs to one branch and one academic year, has capacity, any number of teachers, and students enrolled in it.
@@ -17,7 +17,7 @@ export interface GroupRow {
 export interface MemberRow { enrollmentId: string; studentId: string; studentNo: string; name: string; since: string }
 
 const clock = (c: Ctx) => (c.now ?? nowIso)();
-const today = (c: Ctx) => clock(c).slice(0, 10);
+const today = (c: Ctx) => localDay(clock(c));
 const roleOf = (c: Ctx) => c.assignments.map((a) => a.role).join(',') || 'none';
 const canSee = (c: Ctx, branch: string) => (['group.view', 'enrollment.manage', 'group.edit'] as Permission[]).some((p) => authorize(c.assignments, p, branch).allowed);
 const dayBefore = (d: string) => new Date(Date.parse(d + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);

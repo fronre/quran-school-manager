@@ -4,7 +4,7 @@ import { api, KIND_LABEL, POSITION_LABEL, STAFF_ERROR_TEXT, STAFF_ISSUE_TEXT, ty
 import { Activity, Avatar, PhotoBox, ProfileFrame } from './Profile';
 import { TeacherGroupFacts } from './Groups';
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }; // local day, not UTC
 const toInput = (r: StaffRow): StaffInput => ({ givenName: r.givenName, familyName: r.familyName, birthDate: r.birthDate, phone: r.phone, branchId: r.branchId ?? '', position: r.position, kind: r.kind });
 const POSITIONS = STAFF_POSITIONS.filter((p) => p !== 'administrator');
 

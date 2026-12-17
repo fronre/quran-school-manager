@@ -1,5 +1,5 @@
 import { authorize, rangeText, validateRange, MEMO_TYPES, type Assignment, type MemoType } from '@mishkat/domain';
-import { appendAudit, newId, nowIso, type Db } from './index';
+import { appendAudit, newId, nowIso, localDay, type Db } from './index';
 import { getSheet, saveSheet, ATT_STATUSES, type AttStatus, type EntryInput } from './attendance';
 import { recordMemorization } from './memorization';
 import { getMemoSettings } from './appsettings';
@@ -76,7 +76,7 @@ const clean = (p: SubmissionPayload): SubmissionPayload => ({
 export function submitFromPhone(db: Db, tenantId: string, dev: TeacherDevice, i: SubmissionInput, now: () => string = nowIso): { ok: true; id: string; replaced: number } | { ok: false; error: SubmitFail } {
   const g = teacherGroup(db, tenantId, dev.staffId, i.groupId); if (!g) return { ok: false, error: 'not_found' };
   if (!isDate(i.date) || !isTime(i.startTime) || !isTime(i.endTime) || i.startTime >= i.endTime) return { ok: false, error: 'invalid' };
-  const t = now(); if (i.date > t.slice(0, 10)) return { ok: false, error: 'future_date' };
+  const t = now(); if (i.date > localDay(t)) return { ok: false, error: 'future_date' };
   if (i.date < g.yearStart || i.date > g.yearEnd) return { ok: false, error: 'outside_year' };
   if (g.status === 'closed') return { ok: false, error: 'group_closed' };
   const bad = checkPayload(db, tenantId, g, i.date, i, now); if (bad) return { ok: false, error: bad };

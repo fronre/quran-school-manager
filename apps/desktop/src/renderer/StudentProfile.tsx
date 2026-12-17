@@ -7,7 +7,7 @@ import { StudentMemo, useMemoAccess } from './Memorization';
 import { StudentGuardians } from './Guardians';
 import { PrintStudentButton } from './PrintStudent';
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }; // local day, not UTC
 const toInput = (r: StudentRow): StudentInput => ({ givenName: r.givenName, familyName: r.familyName, birthDate: r.birthDate, phone: r.phone, branchId: r.branchId, status: r.status, joinedOn: r.joinedOn, studentNo: r.studentNo });
 
 function Field({ id, label, helper, error, children }: { id: string; label: string; helper?: string; error?: string; children: React.ReactNode }) {

@@ -7,7 +7,7 @@ import {
 } from '@mishkat/domain';
 import { readTable, writeXlsx, toXml, LIMITS, type Table, type ReadError } from '@mishkat/files';
 import {
-  login, createBackup, runSetup, isSetUp, restoreOnNewComputer, readHeader, decryptBackup, APP_SCHEMA_VERSION, SetupError, generateRecoveryKey, saveRecoveryKey, loadRecoveryKey,
+  localDay, login, createBackup, runSetup, isSetUp, restoreOnNewComputer, readHeader, decryptBackup, APP_SCHEMA_VERSION, SetupError, generateRecoveryKey, saveRecoveryKey, loadRecoveryKey,
   importStudents, existingForImport, appendAudit, sha256,
   getSettings, readLogo, saveLogo, listAccounts, createAccount, setAccountStatus, setAccountRole, resetAccountPassword, renameAccount, setFirstPassword, accountIsActive, activityLog, loadAssignments, updateAssociation, renameBranch, addBranch, changeLoginPassword, checkUserPassword, restoreBackup, parseRecoveryKey, resetLoginPassword,
   recordMemorization, voidMemorization, studentProgress, groupProgress, nextAyahSuggestion,
@@ -421,7 +421,7 @@ export function createDispatcher(d: Deps) {
         return { ok: true, restarting: true, backupCreatedAt: r.backupCreatedAt, firstBackup: first };
       }
 
-      case 'home.today': { const s = need(); const day = clock().slice(0, 10); return { date: day, rows: todayOverview(sctx(s), day) }; }
+      case 'home.today': { const s = need(); const day = localDay(clock()); return { date: day, rows: todayOverview(sctx(s), day) }; }
       case 'home.summary': {
         need();
         const row = d.db.prepare("SELECT finished_at at FROM backup_log WHERE verified=1 AND kind <> 'restore' ORDER BY finished_at DESC LIMIT 1").get() as { at: string } | undefined;
@@ -546,18 +546,18 @@ export function createDispatcher(d: Deps) {
         const s = financeUser(); const p = data as { recoveryKey: string; newPassword: string }; const r = resetFinancePassword(fctx(s), p.recoveryKey, p.newPassword);
         if (r.ok) touch(); return r;
       }
-      case 'finance.settings': { const c = financeCtx(); return { ok: true, ...feeSettings(c)!, today: clock().slice(0, 10) }; }
+      case 'finance.settings': { const c = financeCtx(); return { ok: true, ...feeSettings(c)!, today: localDay(clock()) }; }
       case 'finance.setRate': { const c = financeCtx(); const p = data as { effectiveFrom: string; amount: number }; return setRate(c, p.effectiveFrom, p.amount); }
       case 'finance.setFreeMonth': { const c = financeCtx(); const p = data as { month: string; free: boolean; reason?: string }; return setFreeMonth(c, p.month, p.free, p.reason); }
       case 'finance.record': { const c = financeCtx(); return recordPayment(c, data as { studentId: string; month: string; paidOn: string; collectorName: string }); }
       case 'finance.cancel': { const c = financeCtx(); const p = data as { id: string; reason: string }; return cancelPayment(c, p.id, p.reason); }
       case 'finance.receipt': { const c = financeCtx(); return { receipt: getReceipt(c, (data as { id: string }).id) }; }
       case 'finance.payments': { const c = financeCtx(); return listPayments(c, data as never); }
-      case 'finance.statement': { const c = financeCtx(); return { statement: studentStatement(c, (data as { studentId: string }).studentId, clock().slice(0, 10)) }; }
-      case 'finance.arrears': { const c = financeCtx(); return arrearsReport(c, { ...(data as object), today: clock().slice(0, 10) }); }
-      case 'finance.summary': { const c = financeCtx(); return { summary: monthSummary(c, clock().slice(0, 10)) }; }
+      case 'finance.statement': { const c = financeCtx(); return { statement: studentStatement(c, (data as { studentId: string }).studentId, localDay(clock())) }; }
+      case 'finance.arrears': { const c = financeCtx(); return arrearsReport(c, { ...(data as object), today: localDay(clock()) }); }
+      case 'finance.summary': { const c = financeCtx(); return { summary: monthSummary(c, localDay(clock())) }; }
       case 'finance.exportArrears': {
-        const c = financeCtx(); const stamp = clock().slice(0, 10);
+        const c = financeCtx(); const stamp = localDay(clock());
         const r = arrearsReport(c, { ...(data as object), today: stamp, limit: 20000 }); if (!r) throw new IpcError('forbidden');
         const assoc = (d.db.prepare('SELECT name FROM association LIMIT 1').get() as { name: string } | undefined)?.name ?? '';
         const xlsx = await writeXlsx({ name: 'المتأخرات', title: `${assoc} — المتأخرات حتى ${stamp}`, headers: ['رقم الطالب', 'الاسم', 'الفرع', 'عدد الأشهر', 'الأشهر غير المدفوعة', 'المبلغ المستحق (دج)', 'مؤرشف'],
@@ -598,7 +598,7 @@ export function createDispatcher(d: Deps) {
         const job = d.importJob.current; if (!job) return { ok: false, error: 'no_file' };
         const p = data as { mapping: Mapping; nameOrder: 'given-first' | 'family-first'; defaultBranchId: string | null; defaultStatus: StudentStatus; skipInvalid?: boolean };
         const c = sctx(s); const branches = visibleBranches(d.db, s.assignments);
-        const report: ImportReport = analyzeImport(job.table.rows, job.table.headerRow + 1, { mapping: p.mapping, nameOrder: p.nameOrder, defaultBranchId: p.defaultBranchId, branches, defaultStatus: p.defaultStatus, today: clock().slice(0, 10) }, existingForImport(c));
+        const report: ImportReport = analyzeImport(job.table.rows, job.table.headerRow + 1, { mapping: p.mapping, nameOrder: p.nameOrder, defaultBranchId: p.defaultBranchId, branches, defaultStatus: p.defaultStatus, today: localDay(clock()) }, existingForImport(c));
         if (report.mappingProblems.length) return { ok: false, error: 'mapping', problems: report.mappingProblems };
         const bad = report.rows.filter((r) => r.issues.length);
 
@@ -636,7 +636,7 @@ export function createDispatcher(d: Deps) {
         const c = sctx(s); const rows = []; let offset = 0; let total = 0;
         for (;;) { const page = listStudents(c, { ...p.filter, limit: 500, offset }); total = page.total; rows.push(...page.rows); offset += 500; if (offset >= total) break; }
         const assoc = (d.db.prepare('SELECT name FROM association LIMIT 1').get() as { name: string } | undefined)?.name ?? '';
-        const stamp = clock().slice(0, 10);
+        const stamp = localDay(clock());
         let payload: Buffer | string;
         if (p.format === 'xlsx') {
           payload = await writeXlsx({ name: 'الطلاب', title: `${assoc} — قائمة الطلاب (${stamp})`, headers: ['رقم الطالب', 'الاسم', 'اللقب', 'تاريخ الميلاد', 'الهاتف', 'الفرع', 'الحالة', 'تاريخ الانضمام', 'الأرشيف', 'سبب الأرشفة'],
@@ -679,7 +679,7 @@ export function createDispatcher(d: Deps) {
       case 'reports.activity': { const s = need(); return activityReport(sctx(s), data as never); }
       case 'reports.export': {
         const s = need(); const c = sctx(s); const p = data as { kind: 'enrollment' | 'attendance' | 'activity'; branchId?: string; groupId?: string; from?: string; to?: string };
-        const assoc = (d.db.prepare('SELECT name FROM association LIMIT 1').get() as { name: string } | undefined)?.name ?? ''; const stamp = clock().slice(0, 10);
+        const assoc = (d.db.prepare('SELECT name FROM association LIMIT 1').get() as { name: string } | undefined)?.name ?? ''; const stamp = localDay(clock());
         let spec: Parameters<typeof writeXlsx>[0]; let count = 0; let file = '';
         if (p.kind === 'enrollment') {
           const r = enrollmentReport(c, { branchId: p.branchId }); if (!r.ok) throw new IpcError('forbidden');

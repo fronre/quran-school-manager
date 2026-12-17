@@ -9,6 +9,9 @@ export type Db = Database.Database;
 export const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
 export const newId = (): string => uuidv7(Date.now(), randomBytes(10));
 export const nowIso = (): string => new Date().toISOString();
+/** The calendar day of an instant on THIS computer (its time zone), as yyyy-mm-dd. Timestamps are stored in UTC, but "today" for attendance,
+ *  memorization, enrollment and validation is the local day: in Algeria (UTC+1) the UTC date is still yesterday between midnight and 1 a.m. */
+export const localDay = (iso: string): string => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 // Lazy: when bundled to CommonJS for the desktop app, import.meta.url is unavailable, so callers pass the directory.
 const defaultMigrationsDir = (): string => fileURLToPath(new URL('../migrations/', import.meta.url));

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, money, monthParts, studentsWord, type ArrearsRow, type FinanceSettings, type MonthLine, type MonthSummary, type PaymentRow, type PwResult, type Receipt, type Statement, type StudentRow, type UserView } from './api';
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }; // local day, not UTC
 const ERR: Record<string, string> = {
   already_paid: 'هذا الشهر مدفوع من قبل.', no_rate: 'لم يُحدَّد مبلغ هذا الشهر. حدّدوه من «الإعدادات».', month_not_billable: 'هذا الشهر غير محسوب (عطلة).', month_outside_year: 'الشهر خارج السنة الدراسية.',
   collector_required: 'اكتبوا اسم من قبض المبلغ.', bad_date: 'تاريخ الدفع غير صحيح.', not_found: 'لم يعد الطالب متاحاً. أعيدوا البحث.', forbidden: 'قسم المال مقفل أو غير مسموح لكم به. افتحوه بكلمة السر.',

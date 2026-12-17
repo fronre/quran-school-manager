@@ -1,5 +1,5 @@
 import { authorize } from '@mishkat/domain';
-import { appendAudit, newId, nowIso } from './index';
+import { appendAudit, newId, nowIso, localDay } from './index';
 import type { Ctx } from './students';
 
 /** Attendance (REQ: attendance references a valid enrollment and session; corrections are explicit records, never silent edits).
@@ -20,7 +20,7 @@ export interface Sheet {
 export interface EntryInput { studentId: string; status: AttStatus; lateMinutes?: number | null; note?: string | null }
 
 const clock = (c: Ctx) => (c.now ?? nowIso)();
-const today = (c: Ctx) => clock(c).slice(0, 10);
+const today = (c: Ctx) => localDay(clock(c));
 const roleOf = (c: Ctx) => c.assignments.map((a) => a.role).join(',') || 'none';
 const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
 const isTime = (t: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);

@@ -1,5 +1,5 @@
 import { authorize, branchFilter, fullNameKey, validateStudent, STUDENT_STATUSES, type Assignment, type StudentInput, type StudentIssue, type StudentStatus } from '@mishkat/domain';
-import { appendAudit, newId, nowIso, type Db } from './index';
+import { appendAudit, newId, nowIso, localDay, type Db } from './index';
 
 /** Student use cases (REQ-010, 013, 014; BR-014, 019, 021, 022, 023). Every function re-checks authorization from the
  *  caller's assignments; records outside the caller's branches look like they do not exist (SEC-021). */
@@ -90,7 +90,7 @@ const clean = (i: StudentInput): StudentInput => ({ ...i, givenName: i.givenName
 export function createStudent(c: Ctx, raw: StudentInput, o: { ignoreDuplicates?: boolean } = {}): Result<{ id: string }> {
   const i = clean(raw); const now = clock(c);
   if (!authorize(c.assignments, 'student.edit', i.branchId).allowed) return { ok: false, error: 'forbidden' };
-  const issues = validateStudent(i, now.slice(0, 10)); if (issues.length) return { ok: false, error: 'invalid', issues };
+  const issues = validateStudent(i, localDay(now)); if (issues.length) return { ok: false, error: 'invalid', issues };
   if (!branchOk(c, i.branchId)) return { ok: false, error: 'branch_not_found' };
   if (numberTaken(c, i.studentNo)) return { ok: false, error: 'duplicate_number' };
   const dups = findDuplicates(c, i); if (dups.length && !o.ignoreDuplicates) return { ok: false, error: 'duplicates', duplicates: dups };
@@ -111,7 +111,7 @@ export function updateStudent(c: Ctx, id: string, expectedVersion: number, raw: 
   if (!authorize(c.assignments, 'student.edit', cur.branchId).allowed) return { ok: false, error: 'forbidden' };
   if (cur.archivedAt) return { ok: false, error: 'archived' };
   const i = clean(raw); const now = clock(c);
-  const issues = validateStudent(i, now.slice(0, 10)); if (issues.length) return { ok: false, error: 'invalid', issues };
+  const issues = validateStudent(i, localDay(now)); if (issues.length) return { ok: false, error: 'invalid', issues };
   if (cur.version !== expectedVersion) return { ok: false, error: 'conflict' };
   if (i.branchId !== cur.branchId) { // moving a student to another branch = cross-branch transfer: Director only, and only before any enrollment exists
     if (!authorize(c.assignments, 'enrollment.transfer_cross_branch', null).allowed) return { ok: false, error: 'forbidden' };

@@ -1,5 +1,5 @@
 import { authorize, fullNameKey, validateStudent, type Existing, type StudentInput } from '@mishkat/domain';
-import { appendAudit, newId, nowIso } from './index';
+import { appendAudit, newId, nowIso, localDay } from './index';
 import type { Ctx } from './students';
 
 /** What the importer needs to know about the data that already exists (numbers in use, known people, next free number). */
@@ -21,7 +21,7 @@ export function importStudents(c: Ctx, inputs: StudentInput[], meta: { fileName:
   if (!authorize(c.assignments, 'import.run', null).allowed) return { ok: false, error: 'forbidden' };
   if (inputs.length === 0) return { ok: false, error: 'nothing_to_import' };
   if (inputs.length > MAX_IMPORT_ROWS) return { ok: false, error: 'too_many' };
-  const now = (c.now ?? nowIso)(); const today = now.slice(0, 10);
+  const now = (c.now ?? nowIso)(); const today = localDay(now);
   const branchIds = new Set(inputs.map((i) => i.branchId));
   for (const b of branchIds) {
     if (!authorize(c.assignments, 'student.edit', b).allowed) return { ok: false, error: 'forbidden' };
@@ -68,14 +68,14 @@ export function updateTargets(c: Ctx): Map<string, UpdateTarget> {
   return out;
 }
 export function previewStudentUpdate(c: Ctx, rows: UpdRawCell[][], firstRow: number, mapping: UpdateMapping): UpdateReport {
-  return analyzeStudentUpdate(rows, firstRow, mapping, updateTargets(c), (c.now ?? nowIso)().slice(0, 10));
+  return analyzeStudentUpdate(rows, firstRow, mapping, updateTargets(c), localDay((c.now ?? nowIso)()));
 }
 export type UpdateCommitResult = { ok: true; updated: number; skipped: number } | { ok: false; error: 'forbidden' | 'invalid' | 'nothing_to_import' | 'too_many' | 'failed' };
 /** All-or-nothing, like the import that creates students: every change goes through the same rules as a manual edit (and its audit entry); a failure anywhere changes nothing. */
 export function commitStudentUpdate(c: Ctx, rows: UpdRawCell[][], firstRow: number, mapping: UpdateMapping, skipInvalid: boolean): UpdateCommitResult {
   if (!authorize(c.assignments, 'import.run', null).allowed) return { ok: false, error: 'forbidden' };
   if (rows.length > MAX_IMPORT_ROWS) return { ok: false, error: 'too_many' };
-  const targets = updateTargets(c); const rep = analyzeStudentUpdate(rows, firstRow, mapping, targets, (c.now ?? nowIso)().slice(0, 10));
+  const targets = updateTargets(c); const rep = analyzeStudentUpdate(rows, firstRow, mapping, targets, localDay((c.now ?? nowIso)()));
   if (rep.withIssues > 0 && !skipInvalid) return { ok: false, error: 'invalid' };
   const todo = rep.rows.filter((r) => !r.issues.length && !r.unchanged && r.student); if (todo.length === 0) return { ok: false, error: 'nothing_to_import' };
   try {
